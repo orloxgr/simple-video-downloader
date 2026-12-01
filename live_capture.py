@@ -17,6 +17,10 @@ import ssl
 import subprocess
 import sys
 import time
+from contextlib import nullcontext
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from secrets import token_urlsafe
+from threading import Lock, Thread
 from http.client import IncompleteRead
 from functools import lru_cache
 from pathlib import Path
@@ -181,6 +185,102 @@ def playable(url: str, headers: dict[str, str], depth: int = 0) -> bool:
     return False
 
 
+class HlsRelay:
+    """Fetch HLS with native HTTPS validation for OpenSSL-based Mac FFmpeg.
+
+    FFmpeg reads only loopback HTTP. Playlists, media and keys are fetched here
+    with the same verified truststore context used for live discovery.
+    """
+
+    def __init__(self, source: str, headers: dict[str, str]):
+        self.headers = headers
+        self.token = token_urlsafe(24)
+        self.paths: dict[str, str] = {}
+        self.urls: dict[str, str] = {}
+        self.lock = Lock()
+        relay = self
+
+        class Handler(BaseHTTPRequestHandler):
+            def do_GET(self):
+                relay.serve(self)
+
+            def log_message(self, *args):
+                pass
+
+        self.server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+        self.thread = Thread(target=self.server.serve_forever, daemon=True)
+        self.url = self.local_url(source)
+
+    def local_url(self, url: str) -> str:
+        if urlparse(url).scheme not in ("http", "https"):
+            return url
+        with self.lock:
+            if url not in self.paths:
+                extension = re.search(r"\.[a-zA-Z0-9]{1,10}$", urlparse(url).path)
+                path = f"/{self.token}/{len(self.paths)}{extension.group() if extension else ''}"
+                self.paths[url] = path
+                self.urls[path] = url
+            return f"http://127.0.0.1:{self.server.server_port}{self.paths[url]}"
+
+    def rewrite(self, text: str, base: str) -> str:
+        lines = []
+        for line in text.splitlines():
+            if line.startswith("#"):
+                line = re.sub(r'URI="([^"]+)"',
+                              lambda match: 'URI="' + self.local_url(urljoin(base, match.group(1))) + '"', line)
+            elif line.strip():
+                line = self.local_url(urljoin(base, line.strip()))
+            lines.append(line)
+        return "\n".join(lines) + "\n"
+
+    def serve(self, handler: BaseHTTPRequestHandler) -> None:
+        source = self.urls.get(handler.path)
+        if source is None:
+            handler.send_error(404)
+            return
+        headers = {**self.headers, "Accept-Encoding": "identity"}
+        if handler.headers.get("Range"):
+            headers["Range"] = handler.headers["Range"]
+        sent = False
+        try:
+            with urlopen(Request(source, headers=headers), timeout=15, context=https_context()) as response:
+                head = response.read(512)
+                playlist = head.decode("utf-8-sig", errors="replace").lstrip().startswith("#EXTM3U")
+                if playlist:
+                    text = (head + response.read(4 * 1024 * 1024)).decode("utf-8-sig", errors="replace")
+                    body = self.rewrite(text, response.url).encode("utf-8")
+                    handler.send_response(response.status)
+                    handler.send_header("Content-Type", "application/vnd.apple.mpegurl")
+                    handler.send_header("Content-Length", str(len(body)))
+                else:
+                    body = head
+                    handler.send_response(response.status)
+                    for name in ("Content-Type", "Content-Length", "Content-Range", "Accept-Ranges"):
+                        if response.headers.get(name):
+                            handler.send_header(name, response.headers[name])
+                handler.send_header("Cache-Control", "no-store")
+                handler.end_headers()
+                sent = True
+                handler.wfile.write(body)
+                if not playlist:
+                    shutil.copyfileobj(response, handler.wfile, length=1024 * 1024)
+        except (BrokenPipeError, ConnectionResetError):
+            pass
+        except Exception as error:
+            event(f"Could not fetch live media from {urlparse(source).hostname}: {error}")
+            if not sent:
+                handler.send_error(502, "Upstream media request failed")
+
+    def __enter__(self):
+        self.thread.start()
+        return self
+
+    def __exit__(self, *_):
+        self.server.shutdown()
+        self.server.server_close()
+        self.thread.join()
+
+
 def hidden_options() -> dict:
     return {"creationflags": subprocess.CREATE_NO_WINDOW} if os.name == "nt" else {}
 
@@ -336,6 +436,16 @@ def stop_process(process: subprocess.Popen) -> None:
             process.wait()
 
 
+def report_capture_error(path: Path, start: int, code: int) -> None:
+    event(f"FFmpeg stopped with exit code {code}.", "standby")
+    with path.open("rb") as diagnostic:
+        diagnostic.seek(0, 2)
+        diagnostic.seek(max(start, diagnostic.tell() - 8192))
+        lines = diagnostic.read().decode("utf-8", errors="replace").splitlines()
+    for line in [line.strip() for line in lines if line.strip()][-16:]:
+        event(f"FFmpeg: {line}", "standby")
+
+
 def record(playlist: str, headers: dict[str, str], segment_dir: Path, ffmpeg: str, control: Control) -> tuple[int, bool]:
     files = sorted(segment_dir.glob("*.ts"))
     first = int(files[-1].stem) + 1 if files else 0
@@ -356,7 +466,9 @@ def record(playlist: str, headers: dict[str, str], segment_dir: Path, ffmpeg: st
     last_data = time.monotonic()
     last_progress = 0.0
     # File output avoids pipe deadlock and preserves diagnostic details on failure.
-    with (segment_dir.parent / "ffmpeg-capture.log").open("ab") as diagnostic:
+    diagnostic_path = segment_dir.parent / "ffmpeg-capture.log"
+    with diagnostic_path.open("ab") as diagnostic:
+        diagnostic_start = diagnostic.tell()
         process = subprocess.Popen(args, stdin=subprocess.PIPE, stdout=subprocess.DEVNULL, stderr=diagnostic, **hidden_options())
         try:
             while process.poll() is None:
@@ -382,7 +494,12 @@ def record(playlist: str, headers: dict[str, str], segment_dir: Path, ffmpeg: st
                 control.wait(0.3)
         finally:
             stop_process(process)
-    return (1 if stalled else process.returncode), reported
+            if process.stdin:
+                process.stdin.close()
+    code = 1 if stalled else process.returncode
+    if code != 0:
+        report_capture_error(diagnostic_path, diagnostic_start, code)
+    return code, reported
 
 
 def combine(segment_dir: Path, output_dir: Path, output_format: str, ffmpeg: str) -> Path | None:
@@ -436,11 +553,15 @@ def main() -> int:
         segment_dir.mkdir(parents=True, exist_ok=True)
         while True:
             control.check()
-            code, recorded = record(playlist, headers, segment_dir, args.ffmpeg, control)
+            # The bundled macOS FFmpeg uses OpenSSL's CA paths instead of the
+            # Keychain. Keep native TLS verification for every HLS resource.
+            with HlsRelay(playlist, headers) if sys.platform == "darwin" else nullcontext(None) as relay:
+                code, recorded = record(relay.url if relay else playlist, headers, segment_dir, args.ffmpeg, control)
             if code == 0 and any(path.stat().st_size for path in segment_dir.glob("*.ts")):
                 event("The live stream ended.")
                 break
             event("Connection lost or stream not ready. Checking for a fresh live URL...", "standby")
+            control.wait(5)
             playlist, headers = discover(config["url"], control, browser, max_wait=60 if recorded else None)
     except StopRequested:
         event("Stop requested. Saving everything recorded so far...", "stopping")

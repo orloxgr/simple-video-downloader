@@ -1,4 +1,12 @@
-# Svid v2.4.5
+# Svid v2.4.6
+
+- Keep log elements and scroll positions stable while jobs update. New lines
+  follow the bottom only while the user is already there.
+- Use verified native HTTPS requests for macOS live media, avoiding FFmpeg's
+  separate OpenSSL certificate store rejecting working Diavlos streams.
+- Show capture errors in the app and wait before reconnecting to a failed stream.
+
+## Included From 2.4.5
 
 - Added Clear Job for finished, failed and cancelled jobs. Only the list entry
   is removed; downloaded files, recordings and recoverable parts are kept.

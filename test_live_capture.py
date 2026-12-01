@@ -11,6 +11,10 @@ import tempfile
 import threading
 import time
 import unittest
+from urllib.request import urlopen
+from urllib.error import HTTPError, URLError
+from unittest.mock import patch
+import ssl
 from pathlib import Path
 
 import live_capture as live
@@ -103,6 +107,45 @@ class LiveCaptureTests(unittest.TestCase):
         stdout, stderr = process.communicate(timeout=10)
         self.assertEqual(process.returncode, 130, (stdout + stderr).decode())
         self.assertFalse((self.directory / "output").exists())
+
+    def test_relay_rewrites_hls_variants_audio_keys_and_maps(self):
+        source = self.url + "/master.m3u8"
+        with live.HlsRelay(source, {"User-Agent": live.USER_AGENT}) as relay:
+            playlist = relay.rewrite('#EXTM3U\n#EXT-X-MEDIA:TYPE=AUDIO,URI="audio.m3u8"\n'
+                                     '#EXT-X-KEY:METHOD=AES-128,URI="key.bin"\n'
+                                     '#EXT-X-MAP:URI="init.mp4"\n#EXT-X-STREAM-INF:BANDWIDTH=200000\nvideo.m3u8\n', source)
+            self.assertNotIn('URI="audio.m3u8"', playlist)
+            self.assertEqual(set(relay.urls.values()), {source, self.url + '/audio.m3u8',
+                             self.url + '/key.bin', self.url + '/init.mp4', self.url + '/video.m3u8'})
+            self.assertIn(relay.local_url(self.url + '/video.m3u8'), playlist)
+            (self.directory / "data.ts").write_bytes(b"video bytes")
+            with urlopen(relay.local_url(self.url + '/data.ts'), timeout=5) as response:
+                self.assertEqual(response.read(), b"video bytes")
+
+    def test_relay_uses_native_validation_and_rejects_invalid_certificates(self):
+        with live.HlsRelay("https://example.com/live.m3u8", {}) as relay:
+            error = URLError(ssl.SSLCertVerificationError(1, "certificate verify failed"))
+            with patch.object(live, "urlopen", side_effect=error) as fetch, patch.object(live, "event"):
+                with self.assertRaises(HTTPError) as rejected:
+                    urlopen(relay.url, timeout=5)
+                self.assertEqual(rejected.exception.code, 502)
+            context = fetch.call_args.kwargs["context"]
+            self.assertEqual(context.verify_mode, ssl.CERT_REQUIRED)
+            self.assertTrue(context.check_hostname)
+
+    @unittest.skipUnless(Path(FFMPEG).exists(), "FFmpeg is required")
+    def test_recording_through_native_https_relay_keeps_audio_and_video(self):
+        self.make_hls()
+        output = self.directory / "relay-output"
+        segments = output / "segments"
+        segments.mkdir(parents=True)
+        control = live.Control({"stop_file": str(self.directory / "stop")})
+        with live.HlsRelay(self.url + "/live.m3u8", {"User-Agent": live.USER_AGENT}) as relay:
+            code, _ = live.record(relay.url, {}, segments, FFMPEG, control)
+        self.assertEqual(code, 0, (output / "ffmpeg-capture.log").read_text())
+        combined = live.combine(segments, output, "mp4", FFMPEG)
+        probe = subprocess.check_output([FFPROBE, "-v", "error", "-show_entries", "stream=codec_type", "-of", "json", str(combined)], **live.hidden_options())
+        self.assertEqual({entry["codec_type"] for entry in json.loads(probe)["streams"]}, {"audio", "video"})
 
     def test_offline_stream_stays_in_standby_until_stop_time(self):
         process = self.capture(stop_in=1)

@@ -129,8 +129,10 @@ parts and joining on stop. FFmpeg handles HLS variants and audio tracks.
 Hellas News players are resolved from the page and its nested Castr iframe,
 so channel URLs are refreshed instead of hardcoding a CDN stream address.
 Python, Playwright and Truststore are installed automatically through `uv` on
-first use. HTTPS discovery uses native certificate validation. The helper uses
-installed Edge or downloads headless Chromium when needed.
+first use. HTTPS discovery uses native certificate validation. On macOS, HLS
+playlists, media and keys use the same validation through a local relay, so
+FFmpeg does not depend on a separate OpenSSL certificate store. The helper
+uses installed Edge or downloads headless Chromium when needed.
 
 Developer checks (the Python HLS tests use the local FFmpeg/FFprobe tools):
 

@@ -5,7 +5,7 @@ import { macFfmpegRelease, platformDownloads, platformPaths } from "./platform.t
 import { createMacWindow, loadMacWindowRuntime } from "./macos/window.ts";
 import { ALPHA_USER_AGENT, DOWNLOAD_OUTPUT_TEMPLATE, resolveDownloadSource } from "./web_download.ts";
 
-const APP_VERSION = "2.4.5";
+const APP_VERSION = "2.4.6";
 const APP_NAME = "Svid";
 const APP_TAGLINE = "Simple Video Download Cut and Convert";
 const APP_REPO = "orloxgr/simple-video-downloader";
@@ -4258,37 +4258,44 @@ export function webUi(initialTargets: string[], platform = Deno.build.os): strin
     }
 
     function renderJobs(jobs) {
-      jobsEl.innerHTML = "";
+      const existing = new Map(Array.from(jobsEl.querySelectorAll(".job")).map(el => [el.dataset.jobId, el]));
       if (!jobs.length) {
         jobsEl.innerHTML = "<div class='status'>No jobs yet.</div>";
         return;
       }
+      for (const child of Array.from(jobsEl.children)) {
+        if (!child.classList.contains("job")) child.remove();
+      }
 
-      for (const job of jobs) {
-        const el = document.createElement("div");
-        el.className = "job";
+      for (const [index, job] of jobs.entries()) {
+        let el = existing.get(job.id);
+        existing.delete(job.id);
         const hasProgress = typeof job.progress === "number";
         const progress = hasProgress ? Math.max(0, Math.min(100, job.progress)) : 0;
         const activeLive = job.kind === "live" && !["done", "failed", "cancelled"].includes(job.status);
         const canClear = ["done", "failed", "cancelled"].includes(job.status);
         const indeterminate = ["running", "preparing", "standby", "recording", "stopping"].includes(job.status) && !hasProgress;
         const latest = job.latestLine || (indeterminate ? "Working..." : "Waiting...");
-        el.innerHTML = \`
+        if (!el) {
+          el = document.createElement("div");
+          el.className = "job";
+          el.dataset.jobId = job.id;
+          el.innerHTML = \`
           <div class="job-head">
-            <div class="path" title="\${escapeHtml(job.title)}">\${escapeHtml(job.title)}</div>
+            <div class="path job-title"></div>
             <div class="job-actions">
-              <div class="badge \${job.status}">\${job.status}</div>
-              \${job.status === "done" && job.outputDir ? '<button class="secondary-btn job-open-folder" type="button">Open Folder</button>' : ''}
-              \${canClear ? '<button class="secondary-btn job-clear" type="button" title="Remove this job from the list; keep its files">Clear Job</button>' : ''}
+              <div class="badge"></div>
+              <button class="secondary-btn job-open-folder" type="button" hidden>Open Folder</button>
+              <button class="secondary-btn job-clear" type="button" title="Remove this job from the list; keep its files" hidden>Clear Job</button>
             </div>
           </div>
           <div class="job-progress">
-            <div class="progress-track"><div class="progress-fill \${indeterminate ? "indeterminate" : ""}" style="\${indeterminate ? "" : "width:" + progress + "%"}"></div></div>
-            <div class="latest-line" title="\${escapeHtml(latest)}">\${escapeHtml(latest)}</div>
+            <div class="progress-track"><div class="progress-fill"></div></div>
+            <div class="latest-line"></div>
           </div>
-          <button class="log-toggle" data-job-id="\${job.id}">\${openLogs.has(job.id) ? "Hide Logs" : "Show Logs"}</button>
-          \${activeLive ? '<button class="log-toggle live-stop"' + (job.status === "stopping" ? ' disabled' : '') + '>' + (job.status === "stopping" ? 'Saving...' : 'Stop &amp; Save') + '</button>' : ''}
-          <pre \${openLogs.has(job.id) ? "" : "hidden"}>\${escapeHtml(job.logs.join("\\n"))}</pre>
+          <button class="log-toggle" data-job-id="\${job.id}">Show Logs</button>
+          <button class="log-toggle live-stop" hidden>Stop &amp; Save</button>
+          <pre hidden></pre>
         \`;
         jobsEl.append(el);
         const toggle = el.querySelector(".log-toggle");
@@ -4336,11 +4343,42 @@ export function webUi(initialTargets: string[], platform = Deno.build.os): strin
             stop.disabled = false;
           }
         });
+        }
+        if (jobsEl.children[index] !== el) jobsEl.insertBefore(el, jobsEl.children[index] || null);
+        const title = el.querySelector(".job-title");
+        title.textContent = job.title;
+        title.title = job.title;
+        const badge = el.querySelector(".badge");
+        badge.className = "badge " + job.status;
+        badge.textContent = job.status;
+        el.querySelector(".job-open-folder").hidden = !(job.status === "done" && job.outputDir);
+        el.querySelector(".job-clear").hidden = !canClear;
+        const fill = el.querySelector(".progress-fill");
+        fill.classList.toggle("indeterminate", indeterminate);
+        fill.style.width = indeterminate ? "" : progress + "%";
+        const latestEl = el.querySelector(".latest-line");
+        latestEl.textContent = latest;
+        latestEl.title = latest;
+        el.querySelector(".log-toggle").textContent = openLogs.has(job.id) ? "Hide Logs" : "Show Logs";
+        const stopButton = el.querySelector(".live-stop");
+        stopButton.hidden = !activeLive;
+        stopButton.disabled = job.status === "stopping";
+        stopButton.textContent = job.status === "stopping" ? "Saving..." : "Stop & Save";
         const log = el.querySelector("pre");
-        if (job.status === "running" && openLogs.has(job.id)) {
-          log.scrollTop = log.scrollHeight;
+        const wasOpen = !log.hidden;
+        const top = log.scrollTop;
+        const left = log.scrollLeft;
+        const follow = !wasOpen || log.scrollHeight - log.clientHeight - top <= 24;
+        const text = job.logs.join("\\n");
+        const changed = log.textContent !== text;
+        log.hidden = !openLogs.has(job.id);
+        if (changed) log.textContent = text;
+        if (!log.hidden && (changed || !wasOpen)) {
+          log.scrollTop = follow ? log.scrollHeight : top;
+          log.scrollLeft = left;
         }
       }
+      for (const el of existing.values()) el.remove();
     }
 
     async function refreshJobs() {

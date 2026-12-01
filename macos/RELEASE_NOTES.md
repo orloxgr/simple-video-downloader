@@ -1,6 +1,15 @@
-# Svid 2.4.5 - macOS Preview 1
+# Svid 2.4.6 - macOS Preview 1
 
-- Version 2.4.5 is displayed in Svid and included in the Mac bundle metadata.
+- Fixed live logs jumping to the top on refresh. The same log stays in place,
+  follows new lines when at the bottom, and preserves manual scrolling.
+- Fixed Diavlos recordings failing in the Mac FFmpeg with
+  `SSL routines::certificate verify failed`. Live playlists, segments and keys
+  now use native HTTPS certificate validation; FFmpeg reads from a local relay.
+- FFmpeg errors now appear directly in Jobs logs as well as the session log file.
+- Added a delay before reconnecting after a failed capture.
+
+## Included from 2.4.5
+
 - Added Clear Job for finished jobs without deleting their media files.
 - Live recording dates and times have separate fields and an hours/minutes
   picker, including on macOS.
