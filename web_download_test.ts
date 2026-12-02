@@ -2,6 +2,8 @@ import { deepEqual, equal, match } from "node:assert/strict";
 import {
   alphaPlayerSource,
   DOWNLOAD_OUTPUT_TEMPLATE,
+  downloadWithEmbeddedFallback,
+  glomexPlayerSource,
   resolveDownloadSource,
 } from "./web_download.ts";
 
@@ -120,4 +122,110 @@ Deno.test("missing Alpha sources and HTTP/network failures retain the original y
     );
     match(logs.at(-1)!, /Trying the page with yt-dlp/);
   }
+});
+
+const protoPage = "https://www.protothema.gr/greece/article/1920385/example/";
+const glomexPlayer =
+  "https://player.glomex.com/integration/1/iframe-player.html?playlistId=v-dna1sy97gjsx&integrationId=eexbs1jkdkewvzn";
+
+Deno.test("Proto Thema reads lazy Glomex embeds and normalizes their player URL", async () => {
+  const html = `<iframe src="https://ads.example/ad.mp4"></iframe>
+    <iframe data-src="https://player.glomex.com/integration/1/integration.html?integrationId=eexbs1jkdkewvzn&amp;playlistId=v-dna1sy97gjsx" class="lazyload"></iframe>
+    <iframe data-src="https://www.facebook.com/plugins/post.php?href=example"></iframe>`;
+  deepEqual(glomexPlayerSource(html, protoPage), {
+    url: glomexPlayer,
+    referer: protoPage,
+  });
+  const requests: string[] = [];
+  deepEqual(
+    await resolveDownloadSource(protoPage, {
+      scanPage: true,
+      fetchPage: (input) => {
+        requests.push(String(input));
+        return Promise.resolve(new Response(html));
+      },
+    }),
+    { url: glomexPlayer, referer: protoPage },
+  );
+  deepEqual(requests, [protoPage]);
+});
+
+Deno.test("Glomex src embeds and direct versioned player links keep their own video IDs", async () => {
+  const source =
+    "https://player.glomex.com/integration/1.1603.1/integration.html?playlistId=v-another&integrationId=publisher";
+  const canonical =
+    "https://player.glomex.com/integration/1/iframe-player.html?playlistId=v-another&integrationId=publisher";
+  deepEqual(
+    glomexPlayerSource(`<iframe src="${source}"></iframe>`, protoPage),
+    {
+      url: canonical,
+      referer: protoPage,
+    },
+  );
+  deepEqual(
+    await resolveDownloadSource(source, {
+      fetchPage: () => {
+        throw new Error("Direct players need no HTML request");
+      },
+    }),
+    { url: canonical },
+  );
+});
+
+Deno.test("Proto Thema pages without Glomex retain the original yt-dlp path", async () => {
+  deepEqual(
+    await resolveDownloadSource(protoPage, {
+      scanPage: true,
+      fetchPage: () =>
+        Promise.resolve(
+          new Response(
+            '<iframe src="https://www.youtube.com/embed/example"></iframe>',
+          ),
+        ),
+    }),
+    { url: protoPage },
+  );
+});
+
+Deno.test("failed page downloads find Glomex on any publisher domain and retry with its Referer", async () => {
+  for (
+    const target of [protoPage, "https://another-news-site.example/news/story"]
+  ) {
+    const attempts: { url: string; referer?: string }[] = [];
+    const requests: string[] = [];
+    const code = await downloadWithEmbeddedFallback(target, (source) => {
+      attempts.push(source);
+      return Promise.resolve(source.url === target ? 1 : 0);
+    }, {
+      fetchPage: (input) => {
+        requests.push(String(input));
+        return Promise.resolve(
+          new Response(
+            '<glomex-player data-integration-id="eexbs1jkdkewvzn" data-playlist-id="v-dna1sy97gjsx"></glomex-player>',
+          ),
+        );
+      },
+    });
+    equal(code, 0);
+    deepEqual(requests, [target]);
+    deepEqual(attempts, [{ url: target }, {
+      url: glomexPlayer,
+      referer: target,
+    }]);
+  }
+});
+
+Deno.test("successful regular downloads do not fetch or inspect their page again", async () => {
+  equal(
+    await downloadWithEmbeddedFallback(
+      "https://example.com/working-video",
+      () => Promise.resolve(0),
+      {
+        fetchPage: () => {
+          throw new Error("A working download needs no fallback scan");
+        },
+      },
+    ),
+    0,
+  );
 });

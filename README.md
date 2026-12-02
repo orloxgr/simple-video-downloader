@@ -12,6 +12,8 @@ need to install these tools manually; Svid downloads or bundles what it needs.
 ## Features
 
 - Download videos as MP4, MKV, MP3, or the original format.
+- Download embedded Glomex videos from article URLs, including Proto Thema and
+  other publishers using the same player.
 - Record live broadcasts from Diavlos ePresence, Hellas News, or a direct HLS URL.
 - Schedule live recordings by date/time, with automatic standby for late broadcasts,
   optional stop time, and Stop & Save.

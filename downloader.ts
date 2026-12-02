@@ -3,9 +3,9 @@ import { LiveManager, liveIsActive } from "./live.ts";
 import { scheduleDateTime } from "./live_schedule.ts";
 import { macFfmpegRelease, platformDownloads, platformPaths } from "./platform.ts";
 import { createMacWindow, loadMacWindowRuntime } from "./macos/window.ts";
-import { ALPHA_USER_AGENT, DOWNLOAD_OUTPUT_TEMPLATE, resolveDownloadSource } from "./web_download.ts";
+import { WEB_USER_AGENT, DOWNLOAD_OUTPUT_TEMPLATE, MP4_DOWNLOAD_FORMAT, downloadWithEmbeddedFallback } from "./web_download.ts";
 
-const APP_VERSION = "2.4.6";
+const APP_VERSION = "2.4.7";
 const APP_NAME = "Svid";
 const APP_TAGLINE = "Simple Video Download Cut and Convert";
 const APP_REPO = "orloxgr/simple-video-downloader";
@@ -1859,58 +1859,59 @@ async function processWebDownload(
   const log = options.log ?? console.log;
 
   try {
-    const source = await resolveDownloadSource(target, { log });
-    const args = [
-      ...ytDlpCommonArgs(),
-      "--ffmpeg-location",
-      exe("ffmpeg"),
-      "--paths",
-      `temp:${webTemp}`,
-    ];
+    return await downloadWithEmbeddedFallback(target, async (source) => {
+      const args = [
+        ...ytDlpCommonArgs(),
+        "--ffmpeg-location",
+        exe("ffmpeg"),
+        "--paths",
+        `temp:${webTemp}`,
+      ];
 
-    if (source.referer) {
-      args.push("--referer", source.referer, "--user-agent", ALPHA_USER_AGENT);
-    }
+      if (source.referer) {
+        args.push("--referer", source.referer, "--user-agent", WEB_USER_AGENT);
+      }
 
-    if (options.outputDir) {
-      await Deno.mkdir(options.outputDir, { recursive: true });
-      args.push("--paths", `home:${options.outputDir}`);
-    }
+      if (options.outputDir) {
+        await Deno.mkdir(options.outputDir, { recursive: true });
+        args.push("--paths", `home:${options.outputDir}`);
+      }
 
-    if (isTikTok) {
-      log("[TikTok compatibility mode]");
-      log("[TikTok reliable H.264 + AAC mode]");
-      args.push("--user-agent", tiktokUserAgent, "-f", tiktokFormat);
-    }
+      if (isTikTok) {
+        log("[TikTok compatibility mode]");
+        log("[TikTok reliable H.264 + AAC mode]");
+        args.push("--user-agent", tiktokUserAgent, "-f", tiktokFormat);
+      }
 
-    if (!isTikTok && choice === "mp4") {
-      args.push(
-        "-f",
-        "bestvideo[ext=mp4]+bestaudio[ext=m4a]/best[ext=mp4]/best",
-        "--merge-output-format",
-        "mp4",
-      );
-    } else if (!isTikTok && choice === "mkv") {
-      args.push(
-        "-f",
-        "bestvideo+bestaudio/best",
-        "--merge-output-format",
-        "mkv",
-      );
-    } else if (!isTikTok && choice === "native") {
-      args.push("-f", "bestvideo+bestaudio/best");
-    } else if (isTikTok && choice === "mp4") {
-      args.push("--merge-output-format", "mp4");
-    } else if (isTikTok && choice === "mkv") {
-      args.push("--merge-output-format", "mkv");
-    }
+      if (!isTikTok && choice === "mp4") {
+        args.push(
+          "-f",
+          MP4_DOWNLOAD_FORMAT,
+          "--merge-output-format",
+          "mp4",
+        );
+      } else if (!isTikTok && choice === "mkv") {
+        args.push(
+          "-f",
+          "bestvideo+bestaudio/best",
+          "--merge-output-format",
+          "mkv",
+        );
+      } else if (!isTikTok && choice === "native") {
+        args.push("-f", "bestvideo+bestaudio/best");
+      } else if (isTikTok && choice === "mp4") {
+        args.push("--merge-output-format", "mp4");
+      } else if (isTikTok && choice === "mkv") {
+        args.push("--merge-output-format", "mkv");
+      }
 
-    if (choice === "mp3") {
-      args.push("-x", "--audio-format", "mp3", "--audio-quality", "0");
-    }
+      if (choice === "mp3") {
+        args.push("-x", "--audio-format", "mp3", "--audio-quality", "0");
+      }
 
-    args.push(source.url);
-    return await runner(exe("yt-dlp"), args);
+      args.push(source.url);
+      return await runner(exe("yt-dlp"), args);
+    }, { log });
   } finally {
     await removePath(webTemp);
   }

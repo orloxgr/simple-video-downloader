@@ -1,4 +1,12 @@
-# Svid 2.4.6 - macOS Preview 1
+# Svid 2.4.7 - macOS Preview 1
+
+- Added downloading embedded Glomex videos from article URLs on any publisher's
+  site, including Proto Thema. Failed page downloads automatically try the player.
+- Added support for current and versioned direct Glomex player links.
+- Fixed MP4 format selection for HLS players whose separate AAC audio is labelled
+  as MP4 instead of M4A.
+
+## Included from 2.4.6
 
 - Fixed live logs jumping to the top on refresh. The same log stays in place,
   follows new lines when at the bottom, and preserves manual scrolling.

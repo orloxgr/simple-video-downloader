@@ -1,4 +1,15 @@
-# Svid v2.4.6
+# Svid v2.4.7
+
+- Download Glomex videos embedded in articles from any publisher, including
+  lazy-loaded players that yt-dlp cannot detect from the article URL directly.
+- Inspect the page for a player when the regular download fails, preserving the
+  fast path for working downloads without restricting publisher domains.
+- Accept both current and versioned Glomex player links, preserving each video's
+  playlist and publisher IDs.
+- Keep separate AAC audio in MP4 downloads when an HLS player labels its audio
+  format as MP4 instead of M4A.
+
+## Included From 2.4.6
 
 - Keep log elements and scroll positions stable while jobs update. New lines
   follow the bottom only while the user is already there.
