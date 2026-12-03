@@ -5,7 +5,7 @@ import { macFfmpegRelease, platformDownloads, platformPaths } from "./platform.t
 import { createMacWindow, loadMacWindowRuntime } from "./macos/window.ts";
 import { WEB_USER_AGENT, DOWNLOAD_OUTPUT_TEMPLATE, MP4_DOWNLOAD_FORMAT, downloadWithEmbeddedFallback } from "./web_download.ts";
 
-const APP_VERSION = "2.4.7";
+const APP_VERSION = "2.4.8";
 const APP_NAME = "Svid";
 const APP_TAGLINE = "Simple Video Download Cut and Convert";
 const APP_REPO = "orloxgr/simple-video-downloader";
@@ -3164,9 +3164,6 @@ export function webUi(initialTargets: string[], platform = Deno.build.os): strin
       <label>Live page or HLS URL
         <input id="liveUrl" type="url" placeholder="Diavlos event, Hellas News live page or .m3u8" autocomplete="off">
       </label>
-      <div class="command-row">
-        <button id="hellasLiveBtn" class="secondary-btn">Hellas News · Δήμος Δάφνης-Υμηττού</button>
-      </div>
       <label>Recording name (optional)
         <input id="liveTitle" maxlength="120" placeholder="Council meeting" autocomplete="off">
       </label>
@@ -3630,11 +3627,6 @@ export function webUi(initialTargets: string[], platform = Deno.build.os): strin
     });
     document.querySelector("#liveTimezone").textContent = "Dates and times use your computer timezone: " +
       Intl.DateTimeFormat().resolvedOptions().timeZone + ".";
-    document.querySelector("#hellasLiveBtn").addEventListener("click", () => {
-      document.querySelector("#liveUrl").value = "https://www.hellasnews.tv/live/?position=8&showheader=1&showfooter=1";
-      document.querySelector("#liveTitle").value = "Δημοτικό Συμβούλιο Δάφνης-Υμηττού";
-    });
-
     async function scheduleLive(now) {
       const status = document.querySelector("#liveStatus");
       const buttons = [document.querySelector("#scheduleLiveBtn"), document.querySelector("#startLiveBtn")];

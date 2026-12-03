@@ -103,8 +103,7 @@ Live:      %USERPROFILE%\Videos\Svid\live
 ## Live recording
 
 1. Open **Live** and paste a Diavlos ePresence event URL, a Hellas News live
-   page URL, or a direct `.m3u8` URL. The **Hellas News** button fills in the
-   Δήμος Δάφνης-Υμηττού channel (`position=8`).
+   page URL, or a direct `.m3u8` URL.
 2. Choose a recording name, start date/time and MP4 or TS. Times use the
    computer's local timezone, shown in the Live tab.
 3. Optionally set a stop date/time. Without it, recording continues until the

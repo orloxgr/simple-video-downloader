@@ -1,4 +1,9 @@
-# Svid v2.4.7
+# Svid v2.4.8
+
+- Removed the fixed Hellas News / Δήμος Δάφνης-Υμηττού shortcut from Live.
+  Paste the live URL in the source field to select a broadcast.
+
+## Included From 2.4.7
 
 - Download Glomex videos embedded in articles from any publisher, including
   lazy-loaded players that yt-dlp cannot detect from the article URL directly.

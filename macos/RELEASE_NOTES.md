@@ -1,4 +1,9 @@
-# Svid 2.4.7 - macOS Preview 1
+# Svid 2.4.8 - macOS Preview 1
+
+- Removed the fixed Hellas News / Δήμος Δάφνης-Υμηττού shortcut from Live.
+  Select a broadcast by pasting its URL in the source field.
+
+## Included from 2.4.7
 
 - Added downloading embedded Glomex videos from article URLs on any publisher's
   site, including Proto Thema. Failed page downloads automatically try the player.
